@@ -1,6 +1,8 @@
 # Desk Mode
 
-Choose how far your MacBook charges while it’s plugged in. Try **50% at your desk**. Before a trip, switch the limit off for a full charge. Switch it back on to restore 50%.
+**Desk Mode is a Mac app that lets you set a battery charge limit for your MacBook.** It’s designed for people who leave their laptop plugged in at a desk, especially if their monitor also charges it.
+
+Say you want to keep your battery around **50%** while you work. Desk Mode pauses charging at 50% so you can leave the monitor connected. When you need a full battery, flip the switch in the menu bar or on your desktop to let your MacBook charge to 100%.
 
 **[Download Desk Mode](https://github.com/dovidHodes/desk-mode/releases/latest)** · [Install](#install) · [Remove](#remove-desk-mode) · [Build from source](#build-from-source)
 
