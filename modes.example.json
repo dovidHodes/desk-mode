@@ -1,0 +1,5 @@
+[
+  { "name": "Desk",   "limit": 50,  "behavior": "drain" },
+  { "name": "Daily",  "limit": 80,  "behavior": "hold" },
+  { "name": "Travel", "limit": 100, "behavior": "full" }
+]
