@@ -25,12 +25,8 @@ struct ChargeMode: Codable, Equatable {
         behavior == .full ? ["off"] : [behavior.rawValue, String(limit)]
     }
 
-    var description: String {
-        switch behavior {
-        case .full: return "Full charge"
-        case .drain: return "Drain to \(limit)%"
-        case .hold: return "Hold at \(limit)%"
-        }
+    static func forSlider(_ percent: Int) -> ChargeMode {
+        ChargeMode(name: "Custom", limit: percent, behavior: percent == 100 ? .full : .drain)
     }
 }
 
@@ -53,12 +49,4 @@ enum ModeFile {
         return try parse(Data(contentsOf: url))
     }
 
-    static func createExample() throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(ChargeMode.presets).write(to: url, options: .withoutOverwriting)
-    }
 }

@@ -13,3 +13,6 @@ build/mode-tests
 xcrun swiftc -swift-version 5 -module-cache-path build/cache Sources/Helper.swift Sources/Modes.swift \
     build/TestIdentity.swift Tests/InstallTests.swift -o build/install-tests
 build/install-tests
+xcrun swiftc -swift-version 5 -module-cache-path build/cache Sources/{Helper,Modes,ChargeSettings}.swift \
+    build/TestIdentity.swift Tests/LimitTests.swift -o build/limit-tests
+build/limit-tests

@@ -48,3 +48,7 @@ The original local identifiers remain for upgrade compatibility. Root and the in
 This project uses undocumented interfaces. A successful read does not guarantee that macOS will allow a write. Test on your hardware before relying on a limit. If the Mac rejects drain, the helper attempts to hold the cap with the adapter connected. A crash or OS update can interrupt control. Avoid installing during an OS or firmware update. Never disable System Integrity Protection for Desk Mode.
 
 For a native alternative, see [Apple’s battery charging options](https://support.apple.com/en-us/102338). When reporting a bug, include the Mac model, macOS build and mode. Omit serial numbers, user paths, and device identifiers.
+
+## Development
+
+Run `./scripts/test.sh` for the charging policy, socket, persistence, configuration, installer and slider tests. They use temporary data and hardware stand-ins. Run `./scripts/release.sh` to build, zip and verify a release. To regenerate the screenshots from the actual macOS controls, run `./scripts/preview.sh` in a logged-in macOS 26 graphical session. It stages sample data on a gradient and captures only its own preview windows. The desktop example shows both sizes together for comparison. The running app displays one at a time.

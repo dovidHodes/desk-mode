@@ -111,9 +111,7 @@ final class Control: NSView {
         let active = report?.capped == true
         let target = report?.limit ?? 50
         title.stringValue = "Desk Mode"
-        let action =
-            report?.draining == true ? "Drain to" : (report?.paused == true ? "Hold at" : "Charge to")
-        let mode = active ? "\(action) \(target)%" : "Full charge"
+        let mode = active ? "Limit to \(target)%" : "Full charge"
         detail.stringValue = report == nil ? "Desk Mode" : mode
         if style == .hidden {
             if report != nil {
@@ -150,12 +148,14 @@ final class Control: NSView {
     }
 }
 
-final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let pair = DisplayPair(.standard)
     let popover = GlassMenu()
     let bar = Control(.hidden)
     private var chargeWindow: NSWindow?
+    private var chargeLimit: ChargeLimit?
+    private var waitingToShowLimit = false
     var panels: [WidgetWindow] = []
     var revealTimer: Timer?
     var pinned: Bool { prefs.bool(forKey: "pinned") }
@@ -175,15 +175,7 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.button?.target = self
         item.button?.action = #selector(click)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        let settings = NSButton(
-            image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Charging settings")!,
-            target: self, action: #selector(openCharging))
-        settings.isBordered = false
-        settings.contentTintColor = .white
-        settings.toolTip = "Charging settings"
-        bar.setFrameSize(NSSize(width: 300, height: 76))
-        settings.frame = NSRect(x: 258, y: 24, width: 28, height: 28)
-        bar.addSubview(settings)
+        prepareBar()
         popover.embed(bar)
         connect(bar)
         drawWidget()
@@ -194,8 +186,10 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(drawWidget),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
-            .tolerance = 1
+        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        .tolerance = 1
         if prefs.bool(forKey: "startDeskModeOnce") == false && Helper.installed {
             if SMAppService.mainApp.status == .notRegistered { loginItem() }
             prefs.set(true, forKey: "startDeskModeOnce")
@@ -212,6 +206,18 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             refresh()
         }
+    }
+
+    func prepareBar() {
+        let settings = NSButton(
+            image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Charge limit")!,
+            target: self, action: #selector(openCharging))
+        settings.isBordered = false
+        settings.contentTintColor = .white
+        settings.toolTip = "Charge limit"
+        bar.setFrameSize(NSSize(width: 300, height: 76))
+        settings.frame = NSRect(x: 258, y: 24, width: 28, height: 28)
+        bar.addSubview(settings)
     }
 
     func connect(_ control: Control) {
@@ -262,9 +268,11 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
         revealTimer?.invalidate()
         if !pinned {
             revealTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
-                for panel in self?.panels ?? [] {
-                    panel.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
-                    panel.orderFrontRegardless()
+                MainActor.assumeIsolated {
+                    for panel in self?.panels ?? [] {
+                        panel.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
+                        panel.orderFrontRegardless()
+                    }
                 }
             }
         }
@@ -325,12 +333,14 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let config = menu.addItem(
-            withTitle: "Charging Settings…", action: #selector(openCharging), keyEquivalent: ",")
+            withTitle: "Charge Limit…", action: #selector(openCharging), keyEquivalent: ",")
         config.isEnabled = !working
-        if let report, report.behavior != nil, let modes = try? ModeFile.load() {
+        if let report, report.behavior != nil, FileManager.default.fileExists(atPath: ModeFile.url.path),
+            let modes = try? ModeFile.load()
+        {
             for mode in modes {
                 let option = menu.addItem(
-                    withTitle: "\(mode.name) · \(mode.description)", action: #selector(selectMode),
+                    withTitle: "\(mode.name) · \(mode.limit)%", action: #selector(selectMode),
                     keyEquivalent: "")
                 option.representedObject = mode
                 option.state =
@@ -438,15 +448,23 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let result = Result { try task() }
             DispatchQueue.main.async {
                 self.working = false
+                defer {
+                    if self.waitingToShowLimit {
+                        self.waitingToShowLimit = false
+                        self.openCharging()
+                    }
+                }
                 self.errorText = nil
                 switch result {
                 case .success(let response):
                     self.report = response
+                    self.chargeLimit?.confirm(response.limit)
                     if installedNow {
                         if SMAppService.mainApp.status == .notRegistered { self.loginItem() }
-                        self.show()
+                        if self.chargeWindow?.isVisible != true { self.show() }
                     }
                 case .failure(let error):
+                    self.chargeLimit?.cancelChange()
                     if error.localizedDescription.contains("(-128)") {
                         self.update()
                         return
@@ -471,63 +489,61 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func openCharging() {
+        popover.performClose(nil)
         if working {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
-                if self?.working == false { self?.openCharging() }
-            }
+            waitingToShowLimit = true
             return
         }
-        popover.performClose(nil)
         if let window = chargeWindow, window.isVisible {
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             return
         }
-        var warning: String?
-        let modes: [ChargeMode]
-        do { modes = try ModeFile.load() } catch {
-            warning = "Check modes.json. Using built-in presets for now. " + error.localizedDescription
-            modes = ChargeMode.presets
+        let limit = ChargeLimit(report?.limit ?? 100)
+        limit.apply = { [weak self] percent in
+            self?.applyMode(ChargeMode.forSlider(percent), fromSlider: true)
         }
-        if Helper.installed && report?.behavior == nil {
-            warning = "Applying a custom limit requires a one-time charging service update."
-        }
-        let settings = ChargeSettings(
-            report: report, modes: modes, warning: warning,
-            apply: { [weak self] mode in
-                self?.applyMode(mode)
-            },
-            edit: { [weak self] in
-                do {
-                    try ModeFile.createExample()
-                    NSWorkspace.shared.activateFileViewerSelecting([ModeFile.url])
-                    self?.chargeWindow?.close()
-                } catch { self?.alert("Couldn’t open modes.json", error.localizedDescription) }
-            })
-        let window = NSWindow(contentViewController: NSHostingController(rootView: settings))
+        chargeLimit = limit
+        let window = NSWindow(
+            contentViewController: NSHostingController(rootView: ChargeSettings(limit: limit)))
         window.styleMask = [.titled, .closable]
         window.title = "Desk Mode"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         chargeWindow = window
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func applyMode(_ mode: ChargeMode) {
-        guard !working, mode.isValid else { return }
+    func windowWillClose(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, window === chargeWindow {
+            chargeLimit?.commit()
+        }
+    }
+
+    private func applyMode(_ mode: ChargeMode, fromSlider: Bool = false) {
+        guard !working, mode.isValid else {
+            chargeLimit?.cancelChange()
+            return
+        }
         let install = !Helper.installed
         let upgrade = !install && report?.behavior == nil && mode.behavior != .full
-        if install && !confirmSetup(mode) { return }
+        if install && !confirmSetup(mode) {
+            chargeLimit?.cancelChange()
+            return
+        }
         if upgrade
             && !alert(
                 "Update the charging service?",
-                "Custom percentages need a one-time update. Approve it in macOS to apply this mode.",
-                "Update & Apply")
+                "To set a \(mode.limit)% limit, approve the one-time service update in macOS.", "Update")
         {
+            chargeLimit?.cancelChange()
             return
         }
-        chargeWindow?.close()
+        if !fromSlider { chargeLimit?.cancelChange() }
         perform(
             {
                 if install { return try Helper.install(mode) }
@@ -539,7 +555,7 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func confirmSetup(_ mode: ChargeMode) -> Bool {
         alert(
             "Install the charging service?",
-            "Selected mode: \(mode.description). This service needs administrator approval, runs at startup and stays active after the app quits. Drain uses battery power above the target while the lid is open.",
+            "Desk Mode will install a background service with administrator approval. It stays active after you quit. With the lid open, the Mac can use battery power to reach your chosen limit of \(mode.limit)%.",
             "Install & Apply")
     }
 
@@ -560,7 +576,7 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
             perform(Helper.read, showError: true)
             return
         }
-        openCharging()
+        applyMode(ChargeMode.presets[0])
     }
 
     @objc func toggle(_ sender: GreenSwitch) {
@@ -608,7 +624,9 @@ final class DeskMode: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
-let app = NSApplication.shared
-let delegate = DeskMode()
-app.delegate = delegate
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = DeskMode()
+    app.delegate = delegate
+    withExtendedLifetime(delegate) { app.run() }
+}

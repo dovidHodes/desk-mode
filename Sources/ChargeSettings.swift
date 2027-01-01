@@ -1,147 +1,108 @@
 import SwiftUI
 
-struct ChargeSettings: View {
-    let report: Report?
-    let modes: [ChargeMode]
-    let warning: String?
-    let apply: (ChargeMode) -> Void
-    let edit: () -> Void
+/// Scrubbing a slider should never change power sources at each intermediate stop.
+@MainActor
+final class ChargeLimit: ObservableObject {
+    @Published private(set) var percent: Int
+    private var confirmed: Int
+    private var editing = false
+    private var timer: Task<Void, Never>?
+    private var submitted: Int?
+    private var queued: Int?
+    var apply: ((Int) -> Void)?
 
-    @State private var limit: Int
-    @State private var behavior: ChargeMode.Behavior
-    @State private var selected: String?
-
-    init(
-        report: Report?, modes: [ChargeMode], warning: String?,
-        apply: @escaping (ChargeMode) -> Void, edit: @escaping () -> Void
-    ) {
-        self.report = report
-        self.modes = modes
-        self.warning = warning
-        self.apply = apply
-        self.edit = edit
-        let target = report?.target ?? 50
-        let action = report?.behavior ?? .drain
-        _limit = State(initialValue: target)
-        _behavior = State(initialValue: report?.limit == 100 ? .full : action)
-        _selected = State(
-            initialValue: modes.first {
-                $0.limit == (report?.limit ?? 50) && $0.behavior == (report?.limit == 100 ? .full : action)
-            }?.name)
+    init(_ value: Int) {
+        percent = value
+        confirmed = value
     }
 
-    private var choice: ChargeMode {
-        ChargeMode(name: "Custom", limit: behavior == .full ? 100 : limit, behavior: behavior)
-    }
-
-    var guidance: String {
-        switch behavior {
-        case .drain:
-            return
-                "Above \(limit)%, use battery power with the lid open. At \(limit)%, return to the adapter and pause charging."
-        case .hold:
-            return
-                "Pause charging at \(limit)%. If you're already above it, stay on adapter power and let the level fall naturally."
-        case .full:
-            return
-                "Release the cap and let macOS manage charging. Turning the switch back on restores your last limit."
+    func scrub(_ value: Double) {
+        guard value.isFinite else { return }
+        let next = Int(min(100, max(20, value)).rounded())
+        guard next != percent else { return }
+        percent = next
+        // Keyboard and VoiceOver adjustments may not start a mouse drag.
+        if !editing {
+            timer?.cancel()
+            timer = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
+                self?.commit()
+            }
         }
     }
 
+    func track(_ dragging: Bool) {
+        timer?.cancel()
+        editing = dragging
+        if !dragging { commit() }
+    }
+
+    func commit() {
+        timer?.cancel()
+        timer = nil
+        if submitted != nil {
+            queued = percent
+        } else if percent != confirmed {
+            submitted = percent
+            apply?(percent)
+        }
+    }
+
+    func confirm(_ value: Int) {
+        confirmed = value
+        submitted = nil
+        if editing || timer != nil {
+            queued = nil
+            return
+        }
+        if let next = queued {
+            queued = nil
+            percent = next
+            commit()
+        } else {
+            percent = value
+        }
+    }
+
+    func cancelChange() {
+        timer?.cancel()
+        timer = nil
+        queued = nil
+        submitted = nil
+        editing = false
+        percent = confirmed
+    }
+}
+
+struct ChargeSettings: View {
+    @ObservedObject var limit: ChargeLimit
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            HStack(spacing: 12) {
-                Image(systemName: "battery.75percent").font(.system(size: 25)).foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Charging").font(.title2.bold())
-                    Text(
-                        report.map { "Battery \($0.battery)%   ·   Current target \($0.limit)%" }
-                            ?? "Choose how to charge at your desk."
-                    )
-                    .foregroundStyle(.secondary)
-                }
+        VStack(spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Charge limit").font(.system(size: 16, weight: .semibold))
                 Spacer()
+                Text("\(limit.percent)%")
+                    .font(.system(size: 21, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(.primary)
             }
-            if let warning {
-                Text(warning).foregroundStyle(.orange).font(.callout).fixedSize(
-                    horizontal: false, vertical: true)
-            }
-            HStack {
-                Text("Mode").fontWeight(.medium)
-                Spacer()
-                Picker("Mode", selection: $selected) {
-                    ForEach(modes, id: \.name) { mode in
-                        Text("\(mode.name) · \(mode.limit)%").tag(Optional(mode.name))
-                    }
-                    Divider()
-                    Text("Custom").tag(String?.none)
-                }.labelsHidden().accessibilityLabel("Charging mode").frame(width: 235)
-                    .onChange(of: selected) { _, name in
-                        if let preset = modes.first(where: { $0.name == name }) {
-                            if preset.limit < 100 { limit = preset.limit }
-                            behavior = preset.behavior
-                        }
-                    }
-            }
-            VStack(spacing: 13) {
-                HStack {
-                    Text("Charge limit").fontWeight(.medium)
-                    Spacer()
-                    Text("\(choice.limit)%").monospacedDigit().font(.system(size: 21, weight: .semibold))
-                    Stepper(
-                        "Charge limit",
-                        value: Binding(
-                            get: { limit },
-                            set: {
-                                limit = $0
-                                selected = nil
-                            }),
-                        in: 20...99
-                    ).labelsHidden().disabled(behavior == .full)
+            Slider(
+                value: Binding(get: { Double(limit.percent) }, set: limit.scrub),
+                in: 20...100, onEditingChanged: limit.track
+            )
+            .tint(Color(nsColor: .systemGreen))
+            .accessibilityLabel("Charge limit")
+            .accessibilityValue("\(limit.percent) percent")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: limit.scrub(Double(limit.percent + 1))
+                case .decrement: limit.scrub(Double(limit.percent - 1))
+                @unknown default: break
                 }
-                Slider(
-                    value: Binding(
-                        get: { Double(limit) },
-                        set: {
-                            limit = Int($0.rounded())
-                            selected = nil
-                        }),
-                    in: 20...99, step: 1
-                ) {
-                    Text("Target percentage")
-                } minimumValueLabel: {
-                    Text("20%")
-                } maximumValueLabel: {
-                    Text("99%")
-                }
-                .labelsHidden().accessibilityLabel("Charge limit").disabled(behavior == .full).tint(.green)
-                Divider()
-                Picker(
-                    "Behavior",
-                    selection: Binding(
-                        get: { behavior },
-                        set: {
-                            behavior = $0
-                            selected = nil
-                        })
-                ) {
-                    Text("Hold").tag(ChargeMode.Behavior.hold)
-                    Text("Drain & hold").tag(ChargeMode.Behavior.drain)
-                    Text("Full charge").tag(ChargeMode.Behavior.full)
-                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Charging behavior")
-                Text(guidance).foregroundStyle(.secondary).font(.callout)
-                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(17).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16))
-            HStack {
-                Button("Edit modes…", action: edit)
-                Spacer()
-                Button("Cancel") { NSApp.keyWindow?.close() }.keyboardShortcut(.cancelAction)
-                Button(report == nil ? "Set Up & Apply" : "Apply") { apply(choice) }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(!choice.isValid)
-            }
-        }.padding(24).frame(width: 440)
+        }
+        .padding(.horizontal, 23)
+        .padding(.vertical, 20)
+        .frame(width: 348)
     }
 }

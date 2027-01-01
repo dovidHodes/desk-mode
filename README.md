@@ -1,65 +1,77 @@
 # Desk Mode
 
-Set a charging target from the Mac menu bar. Keep a low limit at your desk, then flip one switch before you head out. The switch remembers your last limit and how you wanted to reach it.
+Choose how far your MacBook charges while it’s plugged in. Try **50% at your desk**. Before a trip, switch the limit off for a full charge. Switch it back on to restore 50%.
 
-**[Download the Apple silicon build](https://github.com/dovidHodes/desk-mode/releases/latest)** · [Build from source](#build-from-source) · [Customize modes](#customize-modes) · [Remove the helper](#remove-the-helper)
+**[Download Desk Mode](https://github.com/dovidHodes/desk-mode/releases/latest)** · [Install](#install) · [Remove](#remove-desk-mode) · [Build from source](#build-from-source)
 
-<img src="docs/charging.png" width="440" alt="Desk Mode charging settings with a Daily 80 percent target, slider, stepper, and three behaviors">
+Apple silicon MacBooks · macOS 26 · Experimental · Administrator approval required for setup
 
-**Experimental · macOS 26 on Apple silicon MacBooks.** Desk Mode uses undocumented battery controls and installs a local service with administrator approval. Compatibility varies by firmware. If an Apple charge limit meets your needs, [Battery settings](https://support.apple.com/en-us/102338) is the simplest option. Use only one charging controller at a time.
+## On your desktop
 
-## Choose a mode
+<img src="docs/widgets.png" width="502" alt="The compact desktop switch and square glass widget, both set to an 80% charge limit">
 
-Click the two-screen icon and then the **gear**. Pick a mode, adjust the slider or stepper by a single percentage point, and click **Apply**. Right-click the icon to jump straight to a saved mode.
+Right-click the two-screen icon in the menu bar to choose **Mini Desktop Switch**, **Square Desktop Widget**, or **Menu Bar Only**. Drag the glass to move the widget.
 
-| Preset | Target | If your battery is already at 84% |
-| --- | ---: | --- |
-| **Desk** | 50% | **Drain & hold** uses the battery while the Mac is awake with its lid open. At the target, Desk Mode returns to adapter power and pauses charging. |
-| **Daily** | 80% | **Hold** pauses charging. The Mac stays on adapter power and the battery can fall naturally. |
-| **Travel** | 100% | **Full charge** releases Desk Mode’s controls. macOS manages charging, including any Apple limits you have set. |
+## In the menu bar
 
-A green switch means a limit is active. Turn it off for full charge and back on to restore the last capped mode. Hover over the widget to compare the battery level with the target. The target is approximate. Desk Mode checks every five seconds while active, pauses at the target, and resumes when the level falls more than two points below it.
+<img src="docs/menu-bar.png" width="364" alt="The two-screen menu bar icon and its open Desk Mode control with the limit on and the gear at right">
 
-### Customize modes
+Click the two screens to open Desk Mode. **Green** means your limit is on. Switch it off to let macOS charge to full. Hover over the icon to see your current battery level.
 
-**Charging Settings → Edit modes…** creates the example file if needed and selects it in Finder. Open it in a plain-text editor, save, then reopen Charging Settings. Choose a mode and click **Apply** to send it to the service. Editing the file by itself does not change live charging.
+## Set your limit
 
-`~/Library/Application Support/Desk Mode/modes.json`
+<img src="docs/charging.png" width="348" alt="Charge limit set to 80% with a single slider">
 
-```json
-[
-  { "name": "Office", "limit": 55,  "behavior": "drain" },
-  { "name": "Home",   "limit": 75,  "behavior": "hold" },
-  { "name": "Flight", "limit": 100, "behavior": "full" }
-]
-```
+Click the **gear**. Drag the slider to the percentage you want and let go to save. Choose **20–100%** in one-point steps. **100%** turns the limit off.
 
-Use 1–8 distinct names of up to 28 characters. Use a whole percentage from **20 to 99** for `hold` or `drain`, and **100** for `full`. Invalid files produce a warning in settings and temporarily show the [built-in modes](modes.example.json). Your file is preserved. The selected policy persists independently of the mode list.
+**Already above your limit?** With the lid open and your Mac awake, Desk Mode uses battery power until it reaches the target, then switches back to the adapter. With the lid closed it pauses charging and the percentage can stay above your limit. Allow a few percentage points of variation.
 
 ## Install
 
-1. Download the ZIP and checksum from [Releases](https://github.com/dovidHodes/desk-mode/releases/latest). Run `shasum -a 256 -c Desk-Mode-2.0.0-arm64.zip.sha256` in their folder.
-2. Unzip, move **Desk Mode.app** to Applications and open it. The build is signed locally without Apple notarization. macOS may block the download. [Apple’s app security guide](https://support.apple.com/en-us/102445) explains the prompt. You can also build locally.
-3. Select a mode and review the install prompt. macOS asks for administrator approval to install the charging service. The service runs at startup and continues when the menu app quits.
-4. To try it out, hover over the menu icon for live status. Confirm charging in the macOS battery menu or run `pmset -g batt`. Select **Full charge** to return control to macOS.
+1. Download the **arm64 ZIP** from [Releases](https://github.com/dovidHodes/desk-mode/releases/latest), unzip it, and move **Desk Mode.app** to **Applications**.
+2. Open Desk Mode and select **Set Up** if prompted. Approve the local charging service in macOS. On an older installation you may see a one-time update prompt when you first adjust the slider.
+3. Click the **two-screen icon → gear** and set your percentage.
 
-**Upgrading from a fixed 50% build?** Replace the app, open Charging Settings and apply your first custom limit. Approve the one-time service update. An unfamiliar service build will stop the upgrade. Use the previous app’s **Remove Charging Helper…** command before doing a fresh installation in that case.
+The app is ad-hoc signed and hasn’t been notarized by Apple. macOS may block it. [Apple’s app security guide](https://support.apple.com/en-us/102445) explains the prompt. A SHA-256 checksum is included with each release.
 
-## Desktop and displays
+Desk Mode uses undocumented Mac hardware controls. Firmware support varies. Use one charging app at a time. If you only need an 80–100% cap, try [Apple’s built-in charge limit](https://support.apple.com/en-us/102338) first.
 
-Right-click the menu icon to switch between a compact desktop control, a square widget and menu-bar-only operation. Drag the glass background to move the widget. You can also pin it or open the app at login.
+## More options
 
-**Link Studio Display Brightness** is optional. When enabled, adjusting either of two connected Apple Studio Displays updates the other while Desk Mode runs. The app saves their previous automatic brightness settings and switches the two external sensors off. Disable the link with both connected to restore them. The internal screen is excluded. Desk Mode leaves the color profiles, resolution, and screen layout to macOS.
+<details>
+<summary><strong>Link the brightness of two Studio Displays</strong></summary>
 
-## What runs on your Mac
+Right-click the menu bar icon and choose <strong>Link Studio Display Brightness</strong>. Changing either external display’s brightness adjusts the other while Desk Mode runs. The MacBook screen stays independent.
 
-- **DeskMode** is a native AppKit and SwiftUI app. Settings, battery control and brightness linking work locally. There is no account, telemetry, or runtime download.
-- **dockcharge** is a system launch daemon. It reads battery state and accesses two fixed AppleSMC controls. It accepts a small set of commands on a local socket from the installing user or root. [Service details and limitations](docs/controller.md)
-- **Drain & hold** can consume battery power even with a charging cable attached. Active drain stops for sleep or a closed lid. The Mac may remain above the target in those cases, or if its firmware rejects the adapter control. macOS and firmware can override a request. Check the live battery state before relying on the target.
+Desk Mode turns off the two external displays’ automatic brightness while linked. Turn the link off with both connected to restore their prior settings. Color and screen arrangement stay under macOS control.
+
+</details>
+
+<details>
+<summary><strong>Save favorite percentages as right-click shortcuts</strong></summary>
+
+For one limit, the slider is all you need. For shortcuts, copy <a href="modes.example.json">the example file</a> to <code>~/Library/Application Support/Desk Mode/modes.json</code>. Create the folder if needed. Edit the names and percentages in plain text, then right-click the menu icon to choose a saved shortcut.
+
+The [configuration guide](docs/shortcuts.md) explains each field. Only choosing a shortcut changes the live setting.
+
+</details>
+
+<details>
+<summary><strong>What stays running when I quit?</strong></summary>
+
+The charging service keeps your limit in place after you quit or restart. The desktop widget and brightness link run only while the app is open. Right-click the icon to choose **Open at Login**.
+
+Desk Mode works locally, without an account or analytics. [How the charging service works](docs/controller.md)
+
+</details>
+
+## Remove Desk Mode
+
+If you linked two Studio Displays, turn off the link with both connected. Right-click the menu bar icon, choose **Remove Charging Helper…**, and approve removal. Then move the app to Trash. Quitting alone keeps the charge limit active.
 
 ## Build from source
 
-On an Apple silicon Mac with macOS 26 and Xcode 26 or newer, select the macOS SDK in Xcode and run:
+Use an Apple silicon Mac with macOS 26 and Xcode 26 or newer.
 
 ```sh
 git clone https://github.com/dovidHodes/desk-mode.git
@@ -69,8 +81,4 @@ cd desk-mode
 open "build/Desk Mode.app"
 ```
 
-No package manager or third-party runtime is needed. The tests use simulated readings, in-process sockets and temporary files. They never install a service or write to the battery controller. Run `./scripts/release.sh` to test, build, zip and verify the app. Run `./scripts/preview.sh` to render the Charging Settings view with sample data.
-
-## Remove the helper
-
-Right-click the menu icon → **Remove Charging Helper…** and authorize removal. This releases Desk Mode’s charging controls, stops the service and quits the app. Move the app to Trash afterward. If you use brightness linking, turn it off first with both displays connected. Quitting the menu app alone leaves the charging service running.
+Tests run with simulated battery readings and never install the service. [Build and verification details](docs/controller.md#development)
